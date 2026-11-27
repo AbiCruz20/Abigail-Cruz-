@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Panel · Mundo Soñado</title>
+  <link rel="icon" type="image/png" href="img/favicon.png">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .panel { max-width: 1100px; margin: 0 auto; padding: 24px 16px 60px; }
+    .tarjeta-panel { background: var(--blanco); border-radius: var(--radio); box-shadow: var(--sombra); padding: 24px; }
+    .login { max-width: 400px; margin: 60px auto; }
+    .login input { width: 100%; padding: 12px; margin: 6px 0 14px; border: 1px solid var(--rosa-pastel); border-radius: 12px; font: inherit; }
+    .btn { background: var(--fucsia); color: #fff; border: 0; padding: 10px 18px; border-radius: 999px; font: inherit; font-weight: 600; cursor: pointer; }
+    .btn.sec { background: var(--rosa-claro); color: var(--rosa-profundo); border: 1px solid var(--rosa-pastel); }
+    .btn:disabled { opacity: .6; cursor: wait; }
+    .barra { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .barra .grupo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .barra select, .barra input { padding: 9px 12px; border: 1px solid var(--rosa-pastel); border-radius: 12px; font: inherit; }
+    .msg { color: var(--fucsia); font-weight: 600; min-height: 1.4em; }
+    .contador { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+    .contador span { background: var(--rosa-claro); border-radius: 999px; padding: 4px 14px; font-weight: 600; color: var(--rosa-profundo); }
+    .solicitud { border: 1px solid var(--rosa-pastel); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+    .solicitud.nuevo { border-left: 6px solid var(--fucsia); }
+    .solicitud.contactado { border-left: 6px solid var(--dorado); }
+    .solicitud.cerrado { border-left: 6px solid #9bb59b; opacity: .85; }
+    .solicitud header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .solicitud h3 { margin: 0; }
+    .solicitud small { color: var(--gris); }
+    .solicitud .datos { color: var(--gris); margin: 4px 0 8px; }
+    .solicitud .texto { background: var(--rosa-claro); border-radius: 12px; padding: 10px 14px; white-space: pre-wrap; word-break: break-word; }
+    .solicitud .acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+    .solicitud textarea { width: 100%; margin-top: 8px; padding: 8px 12px; border: 1px solid var(--rosa-pastel); border-radius: 12px; font: inherit; min-height: 54px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <!-- LOGIN -->
+    <section id="vista-login" class="tarjeta-panel login" hidden>
+      <h1 style="font-size:1.8rem">Panel de solicitudes</h1>
+      <p>Acceso solo para la agencia.</p>
+      <label for="correo">Correo</label>
+      <input id="correo" type="email" autocomplete="username">
+      <label for="clave">Contraseña</label>
+      <input id="clave" type="password" autocomplete="current-password">
+      <button id="btn-entrar" class="btn" type="button">Entrar</button>
+      <p id="msg-login" class="msg" role="alert"></p>
+    </section>
+
+    <!-- PANEL -->
+    <section id="vista-panel" hidden>
+      <div class="barra">
+        <h1 style="margin:0;font-size:1.8rem">Solicitudes de clientes</h1>
+        <div class="grupo">
+          <button id="btn-actualizar" class="btn sec" type="button">Actualizar</button>
+          <button id="btn-csv" class="btn sec" type="button">Descargar Excel (CSV)</button>
+          <button id="btn-salir" class="btn" type="button">Salir</button>
+        </div>
+      </div>
+      <div class="barra">
+        <div class="grupo">
+          <select id="filtro-estado" aria-label="Filtrar por estado">
+            <option value="">Todos los estados</option>
+            <option value="nuevo">Nuevos</option>
+            <option value="contactado">Contactados</option>
+            <option value="cerrado">Cerrados</option>
+          </select>
+          <input id="buscar" type="search" placeholder="Buscar nombre, destino, teléfono..." aria-label="Buscar">
+        </div>
+      </div>
+      <div id="contadores" class="contador"></div>
+      <p id="msg-panel" class="msg" role="status"></p>
+      <div id="lista"></div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <script>
+  (function () {
+    const cfg = window.MS_CONFIG || {};
+    const $ = (id) => document.getElementById(id);
+    const vistaLogin = $("vista-login"), vistaPanel = $("vista-panel");
+    let db, datos = [];
+
+    if (!cfg.SUPABASE_URL || cfg.SUPABASE_URL.indexOf("TU-PROYECTO") !== -1) {
+      vistaLogin.hidden = false;
+      $("msg-login").textContent = "Falta configurar config.js con los datos de Supabase.";
+      return;
+    }
+    db = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY);
+
+    const esc = (t) => String(t == null ? "" : t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const fecha = (iso) => new Date(iso).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
+
+    async function iniciar() {
+      const { data } = await db.auth.getSession();
+      if (data.session) { mostrarPanel(); } else { vistaLogin.hidden = false; vistaPanel.hidden = true; }
+    }
+
+    $("btn-entrar").addEventListener("click", async () => {
+      const b = $("btn-entrar"); b.disabled = true; $("msg-login").textContent = "";
+      const { error } = await db.auth.signInWithPassword({ email: $("correo").value.trim(), password: $("clave").value });
+      b.disabled = false;
+      if (error) { $("msg-login").textContent = "Correo o contraseña incorrectos."; return; }
+      $("clave").value = ""; mostrarPanel();
+    });
+    $("clave").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-entrar").click(); });
+
+    $("btn-salir").addEventListener("click", async () => { await db.auth.signOut(); datos = []; vistaPanel.hidden = true; vistaLogin.hidden = false; });
+    $("btn-actualizar").addEventListener("click", cargar);
+    $("filtro-estado").addEventListener("change", pintar);
+    $("buscar").addEventListener("input", pintar);
+
+    function mostrarPanel() { vistaLogin.hidden = true; vistaPanel.hidden = false; cargar(); }
+
+    async function cargar() {
+      $("msg-panel").textContent = "Cargando...";
+      const { data, error } = await db.from("solicitudes").select("*").order("creado_en", { ascending: false }).limit(1000);
+      if (error) { $("msg-panel").textContent = "No se pudo cargar: " + error.message; return; }
+      $("msg-panel").textContent = ""; datos = data; pintar();
+    }
+
+    function pintar() {
+      const est = $("filtro-estado").value, q = $("buscar").value.trim().toLowerCase();
+      const cuenta = { nuevo: 0, contactado: 0, cerrado: 0 };
+      datos.forEach((d) => cuenta[d.estado]++);
+      $("contadores").innerHTML = '<span>Nuevos: ' + cuenta.nuevo + '</span><span>Contactados: ' + cuenta.contactado + '</span><span>Cerrados: ' + cuenta.cerrado + '</span><span>Total: ' + datos.length + '</span>';
+
+      const filas = datos.filter((d) => (!est || d.estado === est) &&
+        (!q || [d.nombre, d.telefono, d.destino, d.paquete, d.mensaje].join(" ").toLowerCase().indexOf(q) !== -1));
+      $("lista").innerHTML = filas.length ? filas.map((d) => {
+        const tel = d.telefono.replace(/\D/g, "");
+        const wa = "https://wa.me/" + (tel.length === 10 ? "52" + tel : tel);
+        return '<article class="solicitud ' + esc(d.estado) + '" data-id="' + d.id + '">' +
+          '<header><h3>' + esc(d.nombre) + '</h3><small>' + fecha(d.creado_en) + '</small></header>' +
+          '<div class="datos"><strong>' + esc(d.destino) + '</strong>' + (d.paquete ? ' · ' + esc(d.paquete) : '') + ' · ' + d.personas + ' viajero(s) · ' + esc(d.telefono) + '</div>' +
+          '<div class="texto">' + esc(d.mensaje) + '</div>' +
+          '<textarea placeholder="Notas internas (se guardan al salir del cuadro)" data-notas>' + esc(d.notas || "") + '</textarea>' +
+          '<div class="acciones">' +
+            '<select data-estado aria-label="Estado"><option value="nuevo"' + (d.estado === "nuevo" ? " selected" : "") + '>Nuevo</option><option value="contactado"' + (d.estado === "contactado" ? " selected" : "") + '>Contactado</option><option value="cerrado"' + (d.estado === "cerrado" ? " selected" : "") + '>Cerrado</option></select>' +
+            '<a class="btn sec" href="' + wa + '" target="_blank" rel="noopener noreferrer">WhatsApp</a>' +
+            '<a class="btn sec" href="tel:' + esc(d.telefono) + '">Llamar</a>' +
+            '<button class="btn sec" type="button" data-borrar>Eliminar</button>' +
+          '</div></article>';
+      }).join("") : "<p>No hay solicitudes con ese filtro.</p>";
+    }
+
+    async function actualizar(id, cambios) {
+      const { error } = await db.from("solicitudes").update(cambios).eq("id", id);
+      if (error) { $("msg-panel").textContent = "No se pudo guardar: " + error.message; return false; }
+      const d = datos.find((x) => x.id === id); Object.assign(d, cambios); return true;
+    }
+
+    $("lista").addEventListener("change", async (e) => {
+      if (!e.target.matches("[data-estado]")) return;
+      const id = Number(e.target.closest("article").dataset.id);
+      if (await actualizar(id, { estado: e.target.value })) pintar();
+    });
+    $("lista").addEventListener("focusout", async (e) => {
+      if (!e.target.matches("[data-notas]")) return;
+      const id = Number(e.target.closest("article").dataset.id);
+      const d = datos.find((x) => x.id === id), nuevo = e.target.value.trim() || null;
+      if (nuevo !== (d.notas || null)) { $("msg-panel").textContent = (await actualizar(id, { notas: nuevo })) ? "Nota guardada." : ""; }
+    });
+    $("lista").addEventListener("click", async (e) => {
+      if (!e.target.matches("[data-borrar]")) return;
+      const id = Number(e.target.closest("article").dataset.id);
+      if (!confirm("¿Eliminar esta solicitud para siempre?")) return;
+      const { error } = await db.from("solicitudes").delete().eq("id", id);
+      if (error) { $("msg-panel").textContent = "No se pudo eliminar: " + error.message; return; }
+      datos = datos.filter((x) => x.id !== id); pintar();
+    });
+
+    $("btn-csv").addEventListener("click", () => {
+      const cols = ["creado_en", "nombre", "telefono", "destino", "paquete", "personas", "mensaje", "estado", "notas"];
+      const celda = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+      const csv = "\ufeff" + [cols.join(",")].concat(datos.map((d) => cols.map((c) => celda(d[c])).join(","))).join("\r\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      a.download = "solicitudes-mundo-sonado.csv"; a.click(); URL.revokeObjectURL(a.href);
+    });
+
+    iniciar();
+  })();
+  </script>
+</body>
+</html>
